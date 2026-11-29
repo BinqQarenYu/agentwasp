@@ -22,3 +22,8 @@ Every interactive control in the UI maps to a real, server-validated `/api/v1/*`
 | Audit Trail Search | `GET /api/v1/audit` | Tenant-scoped append-only audit query | `audit:read` | Test #15 |
 | Resource Budgets & Backpressure Dashboard | `GET /api/v1/resources` | Live Node process RSS/heap, workers, queue, 70/80/90% ceilings | Tenant read | Test #14 |
 | Real-time Live Sync | `GET /api/v1/events/stream` | Tenant-scoped SSE pub/sub with `entity_version` ordering | Tenant read | Live runtime |
+| Python Core Bridge Status & Health | `GET /api/v1/core/status`, `GET /healthz` | `coreBridge.getStatus()` (`http://127.0.0.1:1434` telemetry) | Tenant read / public health | Live runtime |
+| Core Task Trigger & Toggle | `POST /api/v1/tasks/:task_id/trigger`, `POST /api/v1/tasks/:task_id/toggle` | `coreBridge.triggerTask()`, `coreBridge.toggleTask()` | Operator / authenticated | Live runtime |
+| Email & WHO Learning View | `GET /api/v1/email/learnings` | Reads `data/email_learnings` / `/data/email_learnings` (`WHO` profiles, learnings, recommendations) | Tenant read | Live runtime |
+| OpenHands Execution Sandbox (`OpenHandsExecutionPanel`) | `GET/POST /api/oh/conversations`, `POST /api/oh/conversations/:id/pause`, `/sockets` | `createOpenHandsProxyHandlers()` + `openHandsBridge.syncConversations()` + budget auto-pause | `agent:read` / `agent:control` (RBAC -> `X-Session-API-Key`) | `tests/openhands_bridge.test.ts` |
+| OpenHands Bridge Telemetry | `GET /healthz` | `openHandsBridge.getStatus()` (`http://127.0.0.1:18000` status & active count) | Public health | `tests/openhands_bridge.test.ts` |

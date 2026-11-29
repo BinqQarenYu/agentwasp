@@ -26,6 +26,7 @@ import type {
 import { apiRequest, makeIdempotencyKey } from '../api/client';
 import { AgentHealthChip, AgentStatusChip, AgentTrend30dBadges, formatShortTime, RiskText } from './StatusBadge';
 import { AgentPerformanceChart, type CompareCandidate } from './AgentPerformanceChart';
+import { OpenHandsExecutionPanel } from './OpenHandsExecutionPanel';
 
 type DetailTab =
   | 'overview'
@@ -430,11 +431,14 @@ export function AgentDetailWorkspace({
             onOpenQuality={() => setActiveTab('quality')}
           />
         ) : activeTab === 'tasks' && tabData ? (
-          <TasksTab
-            items={(tabData.items as TaskRecord[]) ?? []}
-            onRefresh={onAgentMutated}
-            onNotify={onNotify}
-          />
+          <div>
+            <OpenHandsExecutionPanel agentId={agent?.agent_id ?? agentId ?? 'AG-001'} onNotify={onNotify} />
+            <TasksTab
+              items={(tabData.items as TaskRecord[]) ?? []}
+              onRefresh={onAgentMutated}
+              onNotify={onNotify}
+            />
+          </div>
         ) : activeTab === 'skills-tools' && tabData ? (
           <SkillsToolsTab data={tabData as unknown as SkillsToolsPayload} />
         ) : activeTab === 'model-usage' && tabData ? (

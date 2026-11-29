@@ -5,6 +5,19 @@ All notable changes to WASP are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions: [SemVer](https://semver.org/). Full pre-OSS history (v2.3 → v2.6) lives at https://docs.agentwasp.com/changelog — the entries below cover the public-release work on top of that baseline.
 
+## [2.9.0] — 2026-11-29 (Project Symbiosis: OpenHands Integration & Local-First Persistence)
+
+Architectural overhaul coupling Agent WASP's governance, curiosity, and workforce ledger with OpenHands Agent Server (`@openhands/agent-canvas` / `openhands-agent-server`) behind an RBAC-enforced single-origin ingress and SQLite-backed local-first persistence.
+
+### Added
+
+- **Single-Origin OpenHands Proxy (`src/server/openHandsProxy.ts`)**: Routes `/api/oh/*`, `/api/automation/*`, and `/sockets` WebSocket upgrades in `server.ts`, enforcing WASP RBAC (`agent:read` / `agent:control`) before injecting `X-Session-API-Key` server-side.
+- **Bi-Directional OpenHands Bridge (`src/server/openHandsBridge.ts`)**: Maps OpenHands conversations to `CanonicalAgent` status, converts USD spend to integer cents (`telemetry.cost_today_cents`), auto-pauses conversations exceeding `daily_cost_limit_cents`, and reports bridge telemetry on `/healthz`.
+- **Workforce Execution Sandbox Panel (`src/components/OpenHandsExecutionPanel.tsx`)**: Embedded inside the `AgentDetailWorkspace` `Tasks` tab for live bridge monitoring, task dispatch, and pause control.
+- **Local-First SQLite WAL Persistence (`containers/agent-core/src/db/local_kv.py`, `models.py`, `session.py`)**: Dialect-safe `_UUID`/`_JSON`/`_STR_ARRAY` SQLAlchemy variants and `PersistentLocalKV` replacing `fakeredis` in `scripts/run_continuous_worker_daemon.py` and powering the unmocked `scripts/run_core_local.py` (`127.0.0.1:1434`) runner.
+- **ATSE Live Signal Ingestor (`containers/agent-core/src/curiosity/live_signal_ingestor.py`)**: Replaces static ATSE fallbacks with live log/Graphify gap ingestion, OpenHands/subprocess verification, and post-promotion Graphify refresh (`autonomic_evolution_job.py`).
+- **Automated Tests**: Added `tests/openhands_bridge.test.ts` (3 tests), `containers/agent-core/tests/test_local_kv.py` (1 test), and `containers/agent-core/tests/test_live_signal_ingestor.py` (1 test).
+
 ## [2.8.0] — 2026-11-23 (Agent Workforce Management & Task Self-Healing System)
 
 Feature and resilience release introducing the unified React 19 + Express 5 workforce management console, autonomous task self-healing, permanent completed task archival, tiered AI provider distribution, and zero-amnesia state persistence.
@@ -47,11 +60,26 @@ Feature and resilience release introducing the unified React 19 + Express 5 work
 
 ## [Unreleased]
 
+### Added
+
+- **Specialized Email Task Triage & Closed-Loop WHO Learning** (`containers/agent-core/src/memory/email_learnings.py`, `mail_sentinel_job.py`):
+  - Added `task_coding` and `task_done` (scheduled task completion) classification and `extract_task_email_signals()` metadata extraction.
+  - Added `owner_type` (`"self"` | `"employee"`) and `employee_id` namespace isolation (`emp_<id>_emailed_learnings`).
+  - Added persistent `WHO` sender profiles (`_who_profiles.json`), `record_email_feedback()` (`trust`, `important`, `ignore`, `block`), bias-aware `score_email_cognition()`, and `recommend_email_action()` with strict `outgoing_allowed=False`.
+- **React WebUI Live vs. Grayscale/Frozen UX & Email View** (`src/App.tsx`, `src/components/CommandCenter.tsx`, `src/components/SecondaryViews.tsx`, `src/server/api.ts`):
+  - Added `GET /api/v1/email/learnings` and the **`Email & WHO`** view showing `WHO` profiles, learnings, and recommendations.
+  - Added `CORE LIVE` / `CORE FROZEN` top-bar pill, sidebar `LIVE` / `FROZEN` badges, grayscale frozen styling on offline/paused/disabled/failed/stale agent rows, and `Run` / `Toggle` Core buttons in `TasksView`.
+- **Capability Audit & Roadmap Doc**: Added `docs/CAPABILITY_AUDIT_AND_ROADMAP.md` and linked it from `README.md`.
+
 ### Fixed
 
+- **Core Bridge TypeScript alignment (`src/server/coreBridge.ts`)**: Aligned `syncTasks()` with canonical `TaskStatus` (`'running'` / `'queued'`) and `TaskRecord` fields (`depends_on_task_ids`, `handoff_label`, `blocker_reason`, `attempts`, `correlation_id`), resolving `tsc --noEmit` build errors.
 - **Docusaurus broken anchors.** Updated three stale cross-page links: temporal reasoning now targets the scheduler's current Cognitive systems section, and Skill Safety no longer uses obsolete `-v26` suffixes for the Cold-Start Hallucination Guard and Multi-URL Aggregator anchors.
 
 ### Changed
+
+- **NPM patch/minor dependency upgrades**: Updated `@types/node` (`26.6.6` → `26.6.11`), `@types/react` (`19.3.0` → `19.3.3`), `lucide-react` (`1.78.0` → `1.83.0`), `recharts` (`3.11.0` → `3.11.2`), and `vite` (`8.3.8` → `8.4.0`) in `package-lock.json` (kept `ejs` at `3.1.10` to avoid the `7.0.2` major bump).
+- **Documentation updates**: Updated `docs/architecture.md` and `docs/feature-integrity.md` to document the bi-directional Python Core bridge (`src/server/coreBridge.ts`), `/api/v1/core/status`, `/api/v1/email/learnings`, `/api/v1/tasks/:task_id/{trigger,toggle}`, `/healthz` bridge telemetry, and default port `3001`.
 
 - **License: Business Source License 1.1 → Apache License 2.0.** WASP is now under standard permissive open-source terms. The previous BSL 1.1 + USD $1M annual revenue threshold + Change Date 2029-05-13 mechanism has been removed entirely. Apache 2.0 grants explicit patent rights from contributors, includes a patent retaliation clause, and reserves the "WASP" trademark to the project. Commercial use, redistribution, and modification are all permitted under standard Apache 2.0 terms. All prior contributions are relicensed under Apache 2.0; future contributions are accepted under the same terms.
 - **Operator-facing rename: Dream Mode → Background Consolidation.** Applied across README, docs-site, and dashboard labels. Internal scheduler module (`scheduler/dream.py`) and DB table (`dream_log`) are unchanged; the cycle behavior is identical (memory consolidation, KG enrichment, LLM reflection, failure pattern analysis, crypto prefetch every hour when idle >2h or 1–7 am).

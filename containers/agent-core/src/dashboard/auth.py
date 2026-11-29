@@ -175,12 +175,20 @@ async def try_env_auto_login(request: Request) -> tuple[str, str] | None:
 class AuthMiddleware(BaseHTTPMiddleware):
     # /chat/media/ serves screenshots — public so <img> tags always load regardless of session state
     # NOTE: trailing slash is intentional — prevents /chat/media-sign from matching via startswith()
-    UNPROTECTED = ("/login", "/register", "/static", "/favicon.ico", "/chat/media/")
+    UNPROTECTED = ("/login", "/register", "/static", "/favicon.ico", "/chat/media/", "/healthz")
 
     async def dispatch(self, request, call_next):
         path = request.url.path
         if any(path.startswith(p) for p in self.UNPROTECTED):
             return await call_next(request)
+
+        # Scoped bearer token authentication for internal CoreBridge API calls
+        bridge_token = os.environ.get("WASP_CORE_BRIDGE_TOKEN", "").strip()
+        if bridge_token and (path.startswith("/agents/api/") or path.startswith("/tasks/api/")):
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header == f"Bearer {bridge_token}":
+                request.state.user_id = "bridge:workforce"
+                return await call_next(request)
 
         # Scoped per-run bearer token authentication for internal `waspctl` CLI calls.
         if path.startswith("/harnesses/botctl/"):

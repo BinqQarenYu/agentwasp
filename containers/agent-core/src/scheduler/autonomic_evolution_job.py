@@ -40,6 +40,11 @@ try:
     from ..agent_manager.types import Agent, AgentStatus
     from ..curiosity.ast_mutator import ASTMutator
     from ..curiosity.evaluator import CuriosityEvaluator, extract_ast_entropy
+    from ..curiosity.live_signal_ingestor import (
+        dispatch_or_verify_in_sandbox,
+        ingest_live_gaps,
+        trigger_graphify_refresh,
+    )
     from ..curiosity.teleology import TeleologicalAligner
     from ..utils.shadow_staging import ShadowStagingManager, StagingState
 except (ImportError, ValueError):
@@ -237,8 +242,25 @@ class AutonomicEvolutionJob:
             )
             rationale = "Add autonomous telemetry health metric endpoint for router observability"
 
-            # Dynamically scan and rotate across highest-entropy eligible codebase modules
-            ranked_candidates = self._discover_candidate_files()
+            # Priority 1: Live telemetry gaps (runtime errors, stale Graphify AST)
+            live_found = False
+            for sig in ingest_live_gaps(self.workspace_root):
+                if sig.target_file in self._evaluated_targets:
+                    continue
+                sig_path = self.workspace_root / sig.target_file
+                if sig_path.exists() and sig_path.is_file():
+                    target_rel = sig.target_file
+                    proposed_code = sig_path.read_text(encoding="utf-8", errors="ignore")
+                    rationale = sig.rationale
+                    selected_surprise = sig.surprise
+                    self._evaluated_targets.append(sig.target_file)
+                    if len(self._evaluated_targets) > 30:
+                        self._evaluated_targets = self._evaluated_targets[-30:]
+                    live_found = True
+                    break
+
+            # Priority 2: Dynamically scan and rotate across highest-entropy eligible codebase modules
+            ranked_candidates = [] if live_found else self._discover_candidate_files()
             for cand_rel, cand_ent in ranked_candidates:
                 cand_path = self.workspace_root / cand_rel
                 if cand_path.exists() and cand_path.is_file():
@@ -358,19 +380,26 @@ class AutonomicEvolutionJob:
             )
 
             verif = self.staging_manager.verify_staging(session)
-            if not verif.is_valid:
-                self.staging_manager.rollback_staged_code(session, reason="Pre-flight verification failed")
+            sandbox_verif = await dispatch_or_verify_in_sandbox(
+                self.workspace_root,
+                candidate_proposal.target_file,
+                candidate_proposal.rationale,
+            )
+            if not verif.is_valid or not sandbox_verif.get("verified", True):
+                self.staging_manager.rollback_staged_code(session, reason="Pre-flight or sandbox verification failed")
                 latency_ms = round((time.monotonic() - t0) * 1000)
                 return {
                     "cycle_id": cycle_id,
                     "status": "VERIFICATION_FAILED_ROLLEDBACK",
                     "proposal_id": candidate_proposal.proposal_id,
-                    "errors": verif.errors,
+                    "errors": verif.errors or [sandbox_verif.get("output", "Sandbox verification failed")],
                     "latency_ms": latency_ms,
                 }
 
-            # Step 7: Atomic Promotion
+            # Step 7: Atomic Promotion & Graphify Refresh
             promoted = self.staging_manager.promote_staged_code(session)
+            if promoted:
+                await trigger_graphify_refresh()
             latency_ms = round((time.monotonic() - t0) * 1000)
 
             if promoted:

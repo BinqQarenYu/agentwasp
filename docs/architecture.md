@@ -1,7 +1,8 @@
 # Agent WASP — Workforce Management Architecture
 
 ## Runtime Architecture
-- **Single-process Full-Stack Runtime**: Express 5 (`server.ts`) serves versioned `/api/v1/*` REST endpoints, `/api/v1/events/stream` (SSE), `/healthz`, and the React 19 + TypeScript + Tailwind CSS v4 SPA (via Vite middleware in development and static `dist/` in production) on `0.0.0.0:3000`.
+- **Single-process Full-Stack Runtime**: Express 5 (`server.ts`) serves versioned `/api/v1/*` REST endpoints, `/api/v1/events/stream` (SSE), `/healthz`, and the React 19 + TypeScript + Tailwind CSS v4 SPA (via Vite middleware in development and static `dist/` in production) on `0.0.0.0:3001` (configurable via `PORT`).
+- **Bi-Directional Python Core Bridge (`src/server/coreBridge.ts`)**: Syncs agents and scheduled tasks with the FastAPI Python Agent Core (`CORE_BACKEND_URL`, default `http://127.0.0.1:1434`) on startup and every 10 seconds, and forwards agent commands and task trigger/toggle actions.
 - **Canonical Data Model (`src/shared/types.ts`)**: Every surface (Workforce Command Center, Agent Detail Workspace, Organization & Handoff View, Tasks, Incidents, Audit) reads from one canonical `CanonicalAgent` record keyed by stable `agent_id` (`AG-001`..`AG-018`) and scoped by `tenant_id`.
 - **Financial Precision**: All monetary values (`cost_today_cents`, `daily_cost_limit_cents`) are stored in integer minor units (USD cents) and formatted deterministically via `formatCentsUsd()`.
 
@@ -25,5 +26,13 @@
 - Regex secret redaction strips bearer tokens and API key patterns from text fields and audit payloads.
 
 ## Persistence Boundary
-- **Current AI Studio Runtime**: Uses an in-memory canonical `WorkforceStore` (`src/server/store.ts`) seeded with the 18-agent Agent WASP operational roster plus 1 isolated external-tenant agent for zero-config execution and deterministic automated tests.
-- **Production Boundary**: Replace `WorkforceStore` maps with PostgreSQL (with Row-Level Security on `tenant_id`, append-only audit partitions, and transactional outbox) and Redis (for distributed idempotency keys, rate limits, and SSE fan-out across replicas).
+- **Local-First & Zero-Docker Mode**:
+  - Express Workforce Console (`src/server/store.ts`) maintains canonical `CanonicalAgent` records (`AG-001`..`AG-018`) with tenant isolation (`tenant-wasp-ops` vs `tenant-external-beta`).
+  - Python Core (`containers/agent-core/src/db/models.py`, `session.py`, `local_kv.py`) uses dialect-safe SQLAlchemy variants (`_UUID`, `_JSON`, `_STR_ARRAY`) and `PersistentLocalKV` (SQLite WAL in `data/agent_core.db` and `data/wasp_kv.db`) when PostgreSQL/Redis are offline, booted cleanly via `scripts/run_core_local.py` (`127.0.0.1:1434`).
+- **Production Boundary**: Replace local SQLite/in-memory stores with PostgreSQL (Row-Level Security on `tenant_id`, append-only audit partitions) and Redis (distributed idempotency keys, rate limits, and SSE fan-out).
+
+## OpenHands Integration ("The Wasp & The Hands")
+- **Unified Ingress Proxy (`src/server/openHandsProxy.ts`)**: Routes `/api/oh/*` and `/sockets` (WebSocket upgrades) to OpenHands Agent Server (`OPENHANDS_AGENT_SERVER_URL`, default `http://127.0.0.1:18000`) and `/api/automation/*` to OpenHands Automation (`http://127.0.0.1:18001`). Enforces WASP RBAC (`agent:read` for reads, `agent:control` for mutations) before injecting `X-Session-API-Key` server-side.
+- **Bi-Directional Semantic Bridge (`src/server/openHandsBridge.ts`)**: Syncs OpenHands conversations every 10s, converts USD costs to integer cents (`telemetry.cost_today_cents`), auto-pauses conversations that exceed `daily_cost_limit_cents` (transitioning the agent to `blocked` and publishing an `agent.updated` SSE event), and surfaces status on `/healthz`.
+- **Workforce Execution Sandbox UI (`src/components/OpenHandsExecutionPanel.tsx`)**: Embedded in the Agent Detail `Tasks` tab to display live bridge status, dispatch sandboxed conversations, and pause active runs.
+- **ATSE Live Signal & Sandbox Loop (`containers/agent-core/src/curiosity/live_signal_ingestor.py`, `src/scheduler/autonomic_evolution_job.py`)**: Prioritizes real log/Graphify gaps over static fallbacks, verifies staged changes via OpenHands or local `tsc`/`py_compile`, and triggers `POST /api/v1/graph/refresh` post-promotion.

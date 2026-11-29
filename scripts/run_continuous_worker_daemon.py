@@ -48,13 +48,18 @@ else:
     except Exception:
         pass
 
-import structlog
-import fakeredis.aioredis
-import redis.asyncio as aioredis
+# Persistent SQLite-backed fallback for zero-Docker native Windows execution
+_db_dir = ROOT_DIR / "data"
+_db_dir.mkdir(parents=True, exist_ok=True)
+if "DATABASE_URL" not in os.environ:
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{(_db_dir / 'agent_core.db').as_posix()}"
 
-# Shared in-memory Redis fallback for native Windows execution
-fake_r = fakeredis.aioredis.FakeRedis(decode_responses=True)
-aioredis.from_url = lambda url, **kwargs: fake_r
+import structlog
+import redis.asyncio as aioredis
+from src.db.local_kv import PersistentLocalKV
+
+local_kv = PersistentLocalKV(_db_dir / "wasp_kv.db")
+aioredis.from_url = lambda url, **kwargs: local_kv
 
 logger = structlog.get_logger()
 
@@ -72,7 +77,7 @@ async def run_atse_cycle():
     try:
         from src.scheduler.autonomic_evolution_job import AutonomicEvolutionJob
         if _atse_job is None:
-            _atse_job = AutonomicEvolutionJob(workspace_root=ROOT_DIR, redis_client=fake_r, dry_run=True)
+            _atse_job = AutonomicEvolutionJob(workspace_root=ROOT_DIR, redis_client=local_kv, dry_run=True)
         logger.info("daemon.atse_cycle_starting", timestamp=datetime.now(timezone.utc).isoformat())
         result = await _atse_job.execute_cycle()
         logger.info("daemon.atse_cycle_completed", result=result)
